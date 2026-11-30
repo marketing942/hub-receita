@@ -5,6 +5,10 @@ import { isQtdPrimary } from "@/lib/products";
 import UnifiedDailyChart, { type UnifiedChartRow } from "@/components/charts/UnifiedDailyChartLazy";
 import Indicador, { type Linha } from "@/components/Indicador";
 import MatriculasColegio from "@/components/MatriculasColegio";
+import ColegioAbas from "@/components/colegio/ColegioAbas";
+import TurmasColegio from "@/components/colegio/TurmasColegio";
+import FunilColegio from "@/components/colegio/FunilColegio";
+import { ANO_LETIVO } from "@/lib/colegioMatriculas";
 import { ArrowUpRight, ArrowDownRight } from "lucide-react";
 
 export default function DashboardView({
@@ -172,7 +176,7 @@ export default function DashboardView({
     </>
   );
 
-  return (
+  const metas = (
     <div className={snap.matriculas ? "com-matriculas space-y-2" : "space-y-2"}>
       {snap.matriculas && <MatriculasColegio {...snap.matriculas} />}
 
@@ -236,6 +240,17 @@ export default function DashboardView({
 
       {/* A receita por categoria/linha fica so no GAV (25/11/2026). */}
     </div>
+  );
+
+  // Colegio: sub-abas Metas do mes · Turmas (lotacao do proximo ano) · Funil.
+  if (!snap.colegio) return metas;
+  return (
+    <ColegioAbas
+      metas={metas}
+      rotuloTurmas={`Turmas ${ANO_LETIVO}`}
+      turmas={<TurmasColegio grade={snap.colegio.grade} parametros={snap.colegio.parametros} atualizadoEm={snap.colegio.atualizadoEm} />}
+      funil={<FunilColegio {...snap.colegio.funil} />}
+    />
   );
 }
 

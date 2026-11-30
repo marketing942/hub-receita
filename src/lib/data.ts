@@ -1,6 +1,9 @@
 import * as React from "react";
 import { resumir, type ResumoColegio } from "./colegioMatriculas";
-import { carregarMatriculas } from "./colegioMatriculasServer";
+import { carregarFunil, carregarMatriculas, carregarParametros } from "./colegioMatriculasServer";
+import type { GradeColegio } from "./colegioMatriculas";
+import type { ParametrosTurmas } from "./colegioTurmas";
+import type { DiaFunil, PlanoFunil } from "./colegioFunil";
 import { supabaseAdmin } from "./supabase";
 import {
   computeSellerStats,
@@ -1385,9 +1388,21 @@ export async function directSnapshot(opts?: {
   };
 }
 
+export type ColegioPainelDados = {
+  grade: GradeColegio;
+  atualizadoEm: string | null;
+  parametros: ParametrosTurmas;
+  funil: { dias: DiaFunil[]; plano: PlanoFunil; semTabela: boolean };
+};
+
 export type DashboardSnapshot = {
   /** So o Colegio, e so depois de preenchido: matriculas do proximo ano letivo. */
   matriculas: { resumo: ResumoColegio; atualizadoEm: string | null } | null;
+  /**
+   * So o Colegio: dados das sub-abas "Turmas" e "Funil" do painel (Configuracoes ->
+   * Colegio). Calculo em lib/colegioTurmas.ts e lib/colegioFunil.ts (puros).
+   */
+  colegio: ColegioPainelDados | null;
   bu: "cppem" | "unicive" | "colegio_cppem";
   series: BUSeries;
   sellers: SellerStats[];
@@ -1406,13 +1421,25 @@ export async function dashboardSnapshot(
 ): Promise<DashboardSnapshot> {
   // A meta de longo prazo (matriculas do Colegio) saiu do sistema em 26/11/2026; no lugar,
   // o Colegio mostra as matriculas do proximo ano digitadas em Configuracoes -> Colegio.
-  const [series, all, cargaMatriculas] = await Promise.all([
+  const ehColegio = bu === "colegio_cppem";
+  const [series, all, cargaMatriculas, cargaParametros, cargaFunil] = await Promise.all([
     buSeries(bu, opts),
     allStats ?? statsForAll(opts),
-    bu === "colegio_cppem" ? carregarMatriculas() : null,
+    ehColegio ? carregarMatriculas() : null,
+    ehColegio ? carregarParametros() : null,
+    ehColegio ? carregarFunil() : null,
   ]);
   const resumo = cargaMatriculas ? resumir(cargaMatriculas.grade) : null;
   const matriculas = resumo?.preenchido ? { resumo, atualizadoEm: cargaMatriculas!.atualizadoEm } : null;
+  const colegio: ColegioPainelDados | null =
+    cargaMatriculas && cargaParametros && cargaFunil
+      ? {
+          grade: cargaMatriculas.grade,
+          atualizadoEm: cargaMatriculas.atualizadoEm,
+          parametros: cargaParametros.parametros,
+          funil: cargaFunil,
+        }
+      : null;
   const sellers = all.filter((s) => s.bu === bu);
   // Leads sao por vendedor (sem distincao de BU). Pra evitar dupla contagem
   // em vendedor multi-BU, dedup por sellerId.
@@ -1423,7 +1450,7 @@ export async function dashboardSnapshot(
   const leadsTotal = Array.from(leadsBySeller.values()).reduce((a, b) => a + b, 0);
   const vendas = sellers.reduce((a, b) => a + b.vendasCount, 0);
   const taxaConversao = leadsTotal > 0 ? (vendas / leadsTotal) * 100 : 0;
-  return { bu, series, sellers, leadsTotal, taxaConversao, matriculas };
+  return { bu, series, sellers, leadsTotal, taxaConversao, matriculas, colegio };
 }
 
 export { daysInMonth, daysRemainingIncludingToday, todayDayOfMonth, periodNow };

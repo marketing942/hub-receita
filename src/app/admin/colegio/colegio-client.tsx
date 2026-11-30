@@ -20,12 +20,13 @@ import {
   type GradeColegio,
   type LinhaSerie,
 } from "@/lib/colegioMatriculas";
+import { PARAMETROS_PADRAO, erroDosParametros, normalizarParametros, type ParametrosTurmas } from "@/lib/colegioTurmas";
 
 const CAMPOS: { k: keyof LinhaSerie; rotulo: string }[] = [
   { k: "alunos_hoje", rotulo: `Alunos hoje (${ANO_LETIVO - 1})` },
   { k: "rematriculas", rotulo: `Rematriculas p/ ${ANO_LETIVO}` },
   { k: "desistencias", rotulo: "Desistencias" },
-  { k: "novas", rotulo: `Novas matriculas ${ANO_LETIVO}` },
+  { k: "novas", rotulo: `Novas ${ANO_LETIVO} (entram nesta serie)` },
 ];
 
 export default function ColegioClient() {
@@ -35,6 +36,8 @@ export default function ColegioClient() {
   const [salvando, setSalvando] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [atualizado, setAtualizado] = useState<string | null>(null);
+  const [params, setParams] = useState<ParametrosTurmas>(PARAMETROS_PADRAO);
+  const [paramsSemTabela, setParamsSemTabela] = useState(false);
 
   useEffect(() => {
     fetch("/api/colegio/matriculas", { cache: "no-store" })
@@ -44,6 +47,8 @@ export default function ColegioClient() {
         if (j.semTabela) return setEstado("semTabela");
         setGrade(j.grade);
         setAtualizado(j.atualizadoEm);
+        if (j.parametros) setParams(normalizarParametros(j.parametros));
+        setParamsSemTabela(!!j.parametrosSemTabela);
         setEstado("pronto");
       })
       .catch(() => setEstado("falhou"));
@@ -52,6 +57,13 @@ export default function ColegioClient() {
   const r = useMemo(() => resumir(grade), [grade]);
   const erros = SERIES.filter((s) => erroDaLinha(s.id, normalizarLinha(s.id, grade[s.id])));
   const travado = estado !== "pronto";
+  const erroParams = erroDosParametros(params);
+
+  function mudarParam(k: keyof ParametrosTurmas, v: number) {
+    setParams((p) => ({ ...p, [k]: v }));
+    setSujo(true);
+    setMsg(null);
+  }
 
   function mudar(id: string, k: keyof LinhaSerie, v: number) {
     setGrade((g) => ({ ...g, [id]: { ...g[id], [k]: Math.max(0, Math.floor(v || 0)) } }));
@@ -65,14 +77,14 @@ export default function ColegioClient() {
     const res = await fetch("/api/colegio/matriculas", {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ grade }),
+      body: JSON.stringify({ grade, parametros: paramsSemTabela ? undefined : params }),
     }).catch(() => null);
     const j = await res?.json().catch(() => null);
     setSalvando(false);
     if (res?.ok) {
       setSujo(false);
       setAtualizado(j?.atualizadoEm ?? null);
-      setMsg({ ok: true, t: "Salvo. O painel do Colegio ja reflete." });
+      setMsg(j?.aviso ? { ok: false, t: j.aviso } : { ok: true, t: "Salvo. O painel do Colegio ja reflete." });
     } else {
       setMsg({ ok: false, t: j?.error || "Erro ao salvar." });
     }
@@ -90,7 +102,9 @@ export default function ColegioClient() {
         <span>Novas: <b className="text-white/90">{r.novas}</b></span>
         <span>Sem resposta: <b className="text-white/90">{r.semResposta}</b></span>
         <div className="flex-1" />
-        {erros.length > 0 ? (
+        {erroParams ? (
+          <span style={{ color: COLOR.danger }}>{erroParams}</span>
+        ) : erros.length > 0 ? (
           <span style={{ color: COLOR.danger }}>Corrija {erros.length} serie{erros.length > 1 ? "s" : ""} para salvar</span>
         ) : msg ? (
           <span style={{ color: msg.ok ? COLOR.ok : COLOR.danger }}>{msg.t}</span>
@@ -99,7 +113,7 @@ export default function ColegioClient() {
         ) : quando ? (
           <span>Ultima atualizacao: {quando}</span>
         ) : null}
-        <button className="btn-primary !py-1.5 text-sm" onClick={() => void salvar()} disabled={travado || salvando || !sujo || erros.length > 0}>
+        <button className="btn-primary !py-1.5 text-sm" onClick={() => void salvar()} disabled={travado || salvando || !sujo || erros.length > 0 || !!erroParams}>
           {salvando ? <RotateCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
           {salvando ? "Salvando..." : "Salvar"}
         </button>
@@ -111,6 +125,25 @@ export default function ColegioClient() {
         </div>
       )}
       {estado === "falhou" && <div className="panel p-4 text-sm" style={{ color: COLOR.danger }}>Nao foi possivel carregar. Recarregue a pagina.</div>}
+
+      <section className="panel p-4">
+        <div className="eyebrow-label">Turmas {ANO_LETIVO}</div>
+        <p className="mt-1 text-xs text-white/45">
+          Usados na aba Turmas do painel do Colegio. Cada serie de hoje vai para a seguinte em {ANO_LETIVO}; novas matriculas entram na serie onde foram digitadas.
+        </p>
+        {paramsSemTabela ? (
+          <p className="mt-2 text-xs" style={{ color: COLOR.warning }}>
+            Usando os valores padrao (teto 35, 80% continuam). Para editar, rode <b>supabase/colegio-turmas-funil.sql</b> no SQL Editor do Supabase.
+          </p>
+        ) : (
+          <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Param rotulo="Alunos por turma (teto)" valor={params.teto} onChange={(v) => mudarParam("teto", Math.max(1, Math.round(v)))} disabled={travado} />
+            <Param rotulo="% que continua (previsao)" sufixo="%" valor={Math.round(params.permanencia * 100)} onChange={(v) => mudarParam("permanencia", Math.min(100, v) / 100)} disabled={travado} />
+            <Param rotulo="Atencao a partir de" sufixo="% do teto" valor={Math.round(params.atencao * 100)} onChange={(v) => mudarParam("atencao", Math.min(150, v) / 100)} disabled={travado} />
+            <Param rotulo="Risco a partir de" sufixo="% do teto" valor={Math.round(params.alerta * 100)} onChange={(v) => mudarParam("alerta", Math.min(150, v) / 100)} disabled={travado} />
+          </div>
+        )}
+      </section>
 
       <section className="panel overflow-hidden">
         <table className="table-stack w-full text-sm">
@@ -173,5 +206,17 @@ export default function ColegioClient() {
         </table>
       </section>
     </div>
+  );
+}
+
+function Param({ rotulo, sufixo, valor, onChange, disabled }: { rotulo: string; sufixo?: string; valor: number; onChange: (v: number) => void; disabled?: boolean }) {
+  return (
+    <label className="block">
+      <span className="label">{rotulo}</span>
+      <div className="flex items-center gap-2">
+        <NumberField className="input h-9 !w-24" min={0} step={1} value={valor} onChange={onChange} disabled={disabled} aria-label={rotulo} />
+        {sufixo && <span className="text-xs text-white/45">{sufixo}</span>}
+      </div>
+    </label>
   );
 }
