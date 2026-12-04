@@ -57,7 +57,7 @@ export async function reprocessar(opts?: { de?: string; ate?: string }): Promise
     .gte("data", de)
     .lte("data", ate);
 
-  const pend = await descobrirPendencias();
+  const pend = await descobrirPendencias({ de, ate });
   const norm = await normalizarJanela(de, ate);
 
   const resultado: ResultadoSync = {

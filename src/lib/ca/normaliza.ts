@@ -103,7 +103,7 @@ export async function normalizarJanela(de: string, ate: string): Promise<Resulta
    * não avisa. Em 11/11/2026 esta leitura devolvia 1.000 de 1.546 vendas e a
    * normalização perdia 35% do faturamento em silêncio.
    */
-  const vendasRaw = await lerTudo<{
+  type VendaJanela = {
     ca_id: string;
     data: string;
     situacao: string | null;
@@ -111,9 +111,19 @@ export async function normalizarJanela(de: string, ate: string): Promise<Resulta
     cliente_ca_id: string | null;
     vendedor_ca_id: string | null;
     categoria_ca_id: string | null;
-  }>("ca_vendas", "ca_id, data, situacao, versao, cliente_ca_id, vendedor_ca_id, categoria_ca_id", {
-    filtrar: (q) => (q as never as { gte: Function }).gte("data", de).lte("data", ate),
-  });
+    categoria_evento_ca_id?: string | null;
+  };
+  const COLUNAS = "ca_id, data, situacao, versao, cliente_ca_id, vendedor_ca_id, categoria_ca_id";
+  const janela = (q: unknown) => (q as never as { gte: Function }).gte("data", de).lte("data", ate);
+  // Uma leitura só, já com a categoria do evento (era uma segunda leitura da mesma janela).
+  // Se a coluna ainda não existir, cai na leitura sem ela — mesmo comportamento de antes.
+  let comEventoLido = true;
+  const vendasRaw = await lerTudo<VendaJanela>("ca_vendas", `${COLUNAS}, categoria_evento_ca_id`, { filtrar: janela }).catch(
+    () => {
+      comEventoLido = false;
+      return lerTudo<VendaJanela>("ca_vendas", COLUNAS, { filtrar: janela });
+    },
+  );
   const vendas = vendasRaw.filter((v) => situacaoConta(v.situacao));
   r.vendasConsideradas = vendas.length;
 
@@ -131,15 +141,8 @@ export async function normalizarJanela(de: string, ate: string): Promise<Resulta
    * mudariam de crédito se os dois caminhos trocassem juntos. Ver `./recebido.ts`.
    */
   const categoriaDoEvento = new Map<string, string>();
-  try {
-    const comEvento = await lerTudo<{ ca_id: string; categoria_evento_ca_id: string | null }>(
-      "ca_vendas",
-      "ca_id, categoria_evento_ca_id",
-      { filtrar: (q) => (q as never as { gte: Function }).gte("data", de).lte("data", ate) },
-    );
-    for (const v of comEvento) if (v.categoria_evento_ca_id) categoriaDoEvento.set(v.ca_id, v.categoria_evento_ca_id);
-  } catch {
-    /* coluna ainda não criada: segue com a categoria da venda */
+  if (comEventoLido) {
+    for (const v of vendasRaw) if (v.categoria_evento_ca_id) categoriaDoEvento.set(v.ca_id, v.categoria_evento_ca_id);
   }
 
   const vendaIds = vendas.map((v) => v.ca_id as string);

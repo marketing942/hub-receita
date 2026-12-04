@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
   const t0 = Date.now();
   try {
     const espelho = await gravarEspelho(de, ate, corpo.vendas ?? [], corpo.itens ?? [], corpo.categorias ?? []);
-    const pend = await descobrirPendencias();
+    const pend = await descobrirPendencias({ de, ate });
     const norm = await normalizarJanela(de, ate);
 
     const resumo = { de, ate, espelho, pendenciasDescobertas: pend, normalizacao: norm, ms: Date.now() - t0 };
