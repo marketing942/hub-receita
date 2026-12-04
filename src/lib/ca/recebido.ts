@@ -109,9 +109,17 @@ export async function gravarEspelho(
     }));
 
   // ---- apaga a janela antes de regravar -------------------------------
+  // Guarda quem saiu: só essas vendas podem deixar item órfão (ver abaixo).
+  let apagadas: string[] = [];
   {
-    const { error } = await supabaseAdmin.from("ca_vendas").delete().gte("data", de).lte("data", ate);
+    const { data, error } = await supabaseAdmin
+      .from("ca_vendas")
+      .delete()
+      .gte("data", de)
+      .lte("data", ate)
+      .select("ca_id");
     if (error) throw new Error(`limpar ca_vendas: ${error.message}`);
+    apagadas = ((data ?? []) as { ca_id: string }[]).map((v) => v.ca_id);
   }
 
   // ---- regrava --------------------------------------------------------
@@ -170,8 +178,18 @@ export async function gravarEspelho(
    * caminho as vendas da janela já foram apagadas e ainda não voltaram, então
    * ali TODO item da janela pareceria órfão.
    */
+  /*
+   * Egress (dez/2026): ler as duas tabelas inteiras a cada empurrão de 15 min
+   * era metade do tráfego do Hub no Supabase. Um item só fica órfão quando a
+   * venda dele sai da tabela, e a única saída é o delete da janela acima. Então
+   * os candidatos são as vendas apagadas que não voltaram; conferimos na tabela
+   * (a referência continua sendo `ca_vendas`, não o payload) e apagamos os itens
+   * delas. Uma varredura completa roda uma vez por dia, como rede de segurança.
+   */
   let orfaosRemovidos = 0;
-  {
+  const agoraUtc = new Date();
+  const varreduraDiaria = agoraUtc.getUTCHours() === 6 && agoraUtc.getUTCMinutes() < 15;
+  if (varreduraDiaria) {
     // PAGINADO — `.limit(50000)` era cortado em 1.000 e deixava órfão para trás.
     const data = await lerTudo<{ ca_id: string; venda_ca_id: string }>("ca_venda_itens", "ca_id, venda_ca_id");
     const todasAsVendas = await lerTudo<{ ca_id: string }>("ca_vendas", "ca_id");
@@ -185,6 +203,23 @@ export async function gravarEspelho(
       if (error) throw new Error(`limpar itens órfãos: ${error.message}`);
     }
     orfaosRemovidos = orfaos.length;
+  } else {
+    const candidatas = [...new Set(apagadas.filter((id) => !vivos.has(id)))];
+    for (let i = 0; i < candidatas.length; i += 200) {
+      const lote = candidatas.slice(i, i + 200);
+      const { data: ainda, error: e1 } = await supabaseAdmin.from("ca_vendas").select("ca_id").in("ca_id", lote);
+      if (e1) throw new Error(`conferir vendas apagadas: ${e1.message}`);
+      const existem = new Set(((ainda ?? []) as { ca_id: string }[]).map((v) => v.ca_id));
+      const sumiram = lote.filter((id) => !existem.has(id));
+      if (!sumiram.length) continue;
+      const { data: removidos, error: e2 } = await supabaseAdmin
+        .from("ca_venda_itens")
+        .delete()
+        .in("venda_ca_id", sumiram)
+        .select("ca_id");
+      if (e2) throw new Error(`limpar itens órfãos: ${e2.message}`);
+      orfaosRemovidos += (removidos ?? []).length;
+    }
   }
 
   /**

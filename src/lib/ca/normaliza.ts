@@ -239,7 +239,13 @@ export async function normalizarJanela(de: string, ate: string): Promise<Resulta
 
   // Venda sem categoria (nasce no site): a categoria vem do HISTORICO do item —
   // a que ele mais teve em outras vendas. Automatico: ninguem liga item a nada.
-  const categoriaDoItem = vendas.some((v) => !v.categoria_ca_id) ? await categoriaDominantePorItem() : new Map<string, string>();
+  const vendasSemCategoria = new Set(vendas.filter((v) => !v.categoria_ca_id).map((v) => v.ca_id as string));
+  const itensSemCategoria = [
+    ...new Set(itens.filter((it) => vendasSemCategoria.has(it.venda_ca_id) && it.item_ca_id).map((it) => it.item_ca_id as string)),
+  ];
+  const categoriaDoItem = itensSemCategoria.length
+    ? await categoriaDominantePorItem(itensSemCategoria)
+    : new Map<string, string>();
 
   // ---- 3. Classifica cada item -------------------------------------------
   const paraLinha: Record<string, unknown>[] = [];
@@ -533,27 +539,53 @@ export async function normalizarJanela(de: string, ate: string): Promise<Resulta
  * A categoria que cada ITEM mais teve em vendas que TEM categoria.
  *
  * Venda que nasce no site chega sem categoria; o item, porem, costuma estar
- * categorizado em milhares de outras vendas. Cache de 1h: o historico mexe
- * pouco e a leitura e de todas as vendas.
+ * categorizado em milhares de outras vendas. Cache de 1h por item.
+ *
+ * Egress (dez/2026): antes lia TODAS as vendas e TODOS os itens a cada
+ * empurrao de 15 min. Agora le so o historico dos itens pedidos (os que
+ * aparecem em venda sem categoria) — o resultado e o mesmo para eles.
  */
-let cacheCategoriaItem: { em: number; mapa: Map<string, string> } | null = null;
-async function categoriaDominantePorItem(): Promise<Map<string, string>> {
-  if (cacheCategoriaItem && Date.now() - cacheCategoriaItem.em < 3_600_000) return cacheCategoriaItem.mapa;
-  const vendas = await lerTudo<{ ca_id: string; categoria_ca_id: string | null }>("ca_vendas", "ca_id, categoria_ca_id", {
-    filtrar: (q) => (q as never as { not: Function }).not("categoria_ca_id", "is", null),
+const cacheCategoriaItem = new Map<string, { em: number; cat: string | null }>();
+async function categoriaDominantePorItem(itemIds: string[]): Promise<Map<string, string>> {
+  const agora = Date.now();
+  const faltam = itemIds.filter((id) => {
+    const c = cacheCategoriaItem.get(id);
+    return !c || agora - c.em >= 3_600_000;
   });
-  const catDaVenda = new Map(vendas.map((v) => [v.ca_id, v.categoria_ca_id as string]));
-  const itens = await lerTudo<{ venda_ca_id: string; item_ca_id: string | null }>("ca_venda_itens", "ca_id, venda_ca_id, item_ca_id");
-  const cont = new Map<string, Map<string, number>>();
-  for (const it of itens) {
-    const cat = catDaVenda.get(it.venda_ca_id);
-    if (!cat || !it.item_ca_id) continue;
-    const m = cont.get(it.item_ca_id) ?? new Map<string, number>();
-    m.set(cat, (m.get(cat) ?? 0) + 1);
-    cont.set(it.item_ca_id, m);
+  if (faltam.length) {
+    const historico = await lerPorChaves<{ venda_ca_id: string; item_ca_id: string | null }>(
+      "ca_venda_itens",
+      "ca_id, venda_ca_id, item_ca_id",
+      "item_ca_id",
+      faltam,
+    );
+    const vendaIds = [...new Set(historico.map((h) => h.venda_ca_id))];
+    const vendasCat = await lerPorChaves<{ ca_id: string; categoria_ca_id: string | null }>(
+      "ca_vendas",
+      "ca_id, categoria_ca_id",
+      "ca_id",
+      vendaIds,
+    );
+    const catDaVenda = new Map(
+      vendasCat.filter((v) => v.categoria_ca_id).map((v) => [v.ca_id, v.categoria_ca_id as string]),
+    );
+    const cont = new Map<string, Map<string, number>>();
+    for (const it of historico) {
+      const cat = catDaVenda.get(it.venda_ca_id);
+      if (!cat || !it.item_ca_id) continue;
+      const m = cont.get(it.item_ca_id) ?? new Map<string, number>();
+      m.set(cat, (m.get(cat) ?? 0) + 1);
+      cont.set(it.item_ca_id, m);
+    }
+    for (const id of faltam) {
+      const m = cont.get(id);
+      cacheCategoriaItem.set(id, { em: agora, cat: m ? [...m].sort((a, b) => b[1] - a[1])[0][0] : null });
+    }
   }
   const mapa = new Map<string, string>();
-  for (const [item, m] of cont) mapa.set(item, [...m].sort((a, b) => b[1] - a[1])[0][0]);
-  cacheCategoriaItem = { em: Date.now(), mapa };
+  for (const id of itemIds) {
+    const cat = cacheCategoriaItem.get(id)?.cat;
+    if (cat) mapa.set(id, cat);
+  }
   return mapa;
 }
