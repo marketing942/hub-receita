@@ -210,6 +210,13 @@ export default function GavPainel({
     .map((c, k) => ({ c, k, r: posicaoDaLinha(c.rotulo, c.bu) }))
     .sort((x, y) => x.r - y.r || x.k - y.k)
     .map((x) => x.c);
+  // Uma coluna por BU, na ordem acima (as linhas ja vem agrupadas por BU).
+  const colunas: { bu: string; linhas: typeof linhas }[] = [];
+  for (const l of linhas) {
+    const ult = colunas[colunas.length - 1];
+    if (ult && ult.bu === l.bu) ult.linhas.push(l);
+    else colunas.push({ bu: l.bu, linhas: [l] });
+  }
 
   return (
     <div className="gav space-y-2">
@@ -331,33 +338,40 @@ export default function GavPainel({
             <div className="eyebrow-label">Linhas de receita</div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <span className="flex items-center gap-3 text-[10px] uppercase tracking-wider text-white/45">
-                {bus.map((b) => (
+                {colunas.map(({ bu: b }) => (
                   <span key={b} className="inline-flex items-center gap-1.5">
-                    <i className="h-3 w-[3px] rounded-full" style={{ background: COR_BU[b] }} />
-                    {BU_GESTAO_ROTULO[b]}
+                    <i className="h-3 w-[3px] rounded-full" style={{ background: COR_BU[b as keyof typeof COR_BU] }} />
+                    {BU_GESTAO_ROTULO[b as keyof typeof BU_GESTAO_ROTULO]}
                   </span>
                 ))}
               </span>
               <LegendaSegmentada />
             </div>
           </div>
-          <div className="linhas-receita grid gap-x-5 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
-            {linhas.map((l) => (
-              <LinhaBala
-                key={l.chave}
-                marca={COR_BU[l.bu]}
-                rotulo={nomeCurto(l.rotulo)}
-                titulo={`${BU_GESTAO_ROTULO[l.bu]} · ${l.rotulo}`}
-                dica={
-                  real > 0
-                    ? `Essa linha de receita representa ${fmtPct((l.valor / real) * 100)} da receita total do grupo educacional e ${fmtPct(dados.porBu[l.bu] > 0 ? (l.valor / dados.porBu[l.bu]) * 100 : 0)} da BU.`
-                    : undefined
-                }
-                real={l.valor}
-                meta={l.metaValor}
-                idealPct={idealPct}
-                altura={11}
-              />
+          {/* 10/12/2026: uma COLUNA por BU (CPPEM, Colegio, Unicive), lida de cima para baixo. */}
+          <div
+            className={`linhas-receita grid gap-x-5 gap-y-5 sm:grid-cols-2 ${colunas.length > 3 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}
+          >
+            {colunas.map((col) => (
+              <div key={col.bu} className="linhas-receita flex min-w-0 flex-col gap-y-5">
+                {col.linhas.map((l) => (
+                  <LinhaBala
+                    key={l.chave}
+                    marca={COR_BU[l.bu]}
+                    rotulo={nomeCurto(l.rotulo)}
+                    titulo={`${BU_GESTAO_ROTULO[l.bu]} · ${l.rotulo}`}
+                    dica={
+                      real > 0
+                        ? `Essa linha de receita representa ${fmtPct((l.valor / real) * 100)} da receita total do grupo educacional e ${fmtPct(dados.porBu[l.bu] > 0 ? (l.valor / dados.porBu[l.bu]) * 100 : 0)} da BU.`
+                        : undefined
+                    }
+                    real={l.valor}
+                    meta={l.metaValor}
+                    idealPct={idealPct}
+                    altura={11}
+                  />
+                ))}
+              </div>
             ))}
           </div>
         </div>
