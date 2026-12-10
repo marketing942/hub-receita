@@ -23,6 +23,25 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "BU invalida." }, { status: 400 });
   }
 
+  // Valida as faixas ANTES de gravar qualquer coisa: elas sao apagadas e
+  // reinseridas, e um insert recusado pelo banco deixaria a BU sem faixa nenhuma
+  // (o calculo cairia nas faixas de fabrica).
+  const faixas: { bu: BU; meta_pct: number; commission_pct: number }[] | null = Array.isArray(body.tiers)
+    ? body.tiers
+        .map((t: any) => ({ bu, meta_pct: Number(t.meta_pct), commission_pct: Number(t.commission_pct) }))
+        .filter((t: any) => Number.isFinite(t.meta_pct) && Number.isFinite(t.commission_pct))
+    : null;
+  if (faixas) {
+    // numeric(5,2): ate 999,99 com 2 casas
+    const duas = (n: number) => Math.round(n * 100) / 100;
+    if (faixas.some((t) => [t.meta_pct, t.commission_pct].some((v) => v < 0 || duas(v) > 999.99))) {
+      return NextResponse.json({ error: "Os percentuais das faixas precisam ficar entre 0 e 999,99." }, { status: 400 });
+    }
+    if (new Set(faixas.map((t) => duas(t.meta_pct))).size !== faixas.length) {
+      return NextResponse.json({ error: "Ha duas faixas com o mesmo % de meta. Nada foi salvo." }, { status: 400 });
+    }
+  }
+
   const rulesPayload: Record<string, any> = { bu };
   if (body.min_meta_pct !== undefined) rulesPayload.min_meta_pct = Math.max(0, Number(body.min_meta_pct));
   // "Acumulativa entre faixas" saiu (26/11/2026): grava sempre desligada.
@@ -48,25 +67,17 @@ export async function POST(req: Request) {
   }
   if (rulesErr) return NextResponse.json({ error: rulesErr.message }, { status: 500 });
 
-  if (Array.isArray(body.tiers)) {
-    const clean = body.tiers
-      .map((t: any) => ({
-        bu,
-        meta_pct: Number(t.meta_pct),
-        commission_pct: Number(t.commission_pct),
-      }))
-      .filter((t: any) => Number.isFinite(t.meta_pct) && Number.isFinite(t.commission_pct));
-
+  if (faixas) {
     // Substitui os tiers dessa BU pelo conteudo novo.
     const { error: delErr } = await supabaseAdmin
       .from("commission_tiers")
       .delete()
       .eq("bu", bu);
     if (delErr) return NextResponse.json({ error: delErr.message }, { status: 500 });
-    if (clean.length > 0) {
+    if (faixas.length > 0) {
       const { error: insErr } = await supabaseAdmin
         .from("commission_tiers")
-        .insert(clean);
+        .insert(faixas);
       if (insErr) return NextResponse.json({ error: insErr.message }, { status: 500 });
     }
   }

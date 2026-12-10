@@ -13,6 +13,7 @@ type BoardRow = {
   sellerName: string;
   realizado: number;
   meta: number;
+  base: number;
   pctMeta: number;
   tierPct: number | null;
   commissionPct: number;
@@ -25,6 +26,7 @@ type BoardRow = {
 type Board = {
   rows: BoardRow[];
   bu: BU;
+  impostoPct: number | null;
   sumMeta: number;
   sumRealizado: number;
   pctColetivo: number;
@@ -155,15 +157,24 @@ function RulesEditor({ bu, initial }: { bu: BU; initial: CommissionRules }) {
         </label>
         <p className="mt-1 text-xs text-white/50">
           Ligada, o vendedor recebe a % da faixa sobre o que vendeu <b>menos</b> a % media de impostos da empresa.
-          A faixa continua sendo decidida pelo % da meta.
+          A faixa continua sendo decidida pelo % da meta e o bonus de podio nao muda.
+        </p>
+        <p className="mt-1 text-xs text-white/50">
+          Vale para o mes atual e os proximos, ate voce mudar ou desligar. Configure em cada BU.
+          O vendedor ve so o valor ja calculado.
         </p>
         <div className={`mt-2 flex items-center gap-2 ${afterTax ? "" : "pointer-events-none opacity-40"}`}>
           <label className="label !mb-0">Impostos medios (%)</label>
-          <NumberField className="input !w-28" step="0.1" min={0} value={taxPct} onChange={(v) => setTaxPct(Math.min(100, Math.max(0, v)))} />
+          <NumberField className="input !w-28" step="0.1" min={0} max={100} disabled={!afterTax} value={taxPct} onChange={(v) => setTaxPct(Math.min(100, Math.max(0, v)))} />
           {afterTax && taxPct > 0 && (
             <span className="text-xs text-white/50">Ex.: venda de R$ 10.000 vira base de R$ {(10000 * (1 - taxPct / 100)).toLocaleString("pt-BR", { maximumFractionDigits: 0 })}</span>
           )}
         </div>
+        {afterTax && taxPct <= 0 && (
+          <p className="mt-2 text-xs" style={{ color: COLOR.warning }}>
+            Informe o percentual: com 0% a comissao nao muda.
+          </p>
+        )}
       </div>
 
       <div>
@@ -306,6 +317,13 @@ function BoardView({ board }: { board: Board }) {
         </div>
       </div>
 
+      {board.impostoPct !== null && (
+        <div className="border-b border-border px-4 py-2 text-xs text-white/60">
+          Comissao calculada sobre o realizado menos {board.impostoPct.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}% de impostos
+          (coluna Base).
+        </div>
+      )}
+
       <div className="overflow-x-auto">
         <table className="table-stack w-full text-sm min-w-[900px]">
           <thead className="text-[10px] uppercase tracking-wider text-white/40 bg-panel2/60">
@@ -315,6 +333,7 @@ function BoardView({ board }: { board: Board }) {
               <th className="text-right">Meta</th>
               <th className="text-right">% Meta</th>
               <th className="text-right">Tier</th>
+              {board.impostoPct !== null && <th className="text-right">Base</th>}
               <th className="text-right">% Comm</th>
               <th className="text-right">Comissao</th>
               <th className="text-right">Podio</th>
@@ -324,7 +343,7 @@ function BoardView({ board }: { board: Board }) {
           <tbody>
             {board.rows.length === 0 ? (
               <tr>
-                <td colSpan={9} className="py-6 text-center text-white/50">
+                <td colSpan={board.impostoPct !== null ? 10 : 9} className="py-6 text-center text-white/50">
                   Nenhum vendedor ativo nesta BU.
                 </td>
               </tr>
@@ -345,6 +364,9 @@ function BoardView({ board }: { board: Board }) {
                       <span className="text-xs text-white/40">—</span>
                     )}
                   </td>
+                  {board.impostoPct !== null && (
+                    <td data-label="Base" className="text-right whitespace-nowrap">{BRL.format(r.base)}</td>
+                  )}
                   <td data-label="% Comm" className="text-right whitespace-nowrap">
                     {r.commissionPct > 0 ? `${r.commissionPct.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%` : "—"}
                   </td>

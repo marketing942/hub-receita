@@ -57,22 +57,29 @@ export function defaultRulesFor(bu: BU): CommissionRules {
   };
 }
 
+/**
+ * LANCA se a leitura falhar. Calcular com um padrao no lugar (sem imposto, faixas
+ * de fabrica) mostraria um valor de comissao errado como se fosse o certo.
+ */
 export async function loadCommissionRules(): Promise<Record<BU, CommissionRules>> {
   const BASE = "bu, min_meta_pct, cumulative, bu_bonus_extra_pct, top1_bonus, top2_bonus, top3_bonus, notes";
   const lerRegras = async () => {
     // Colunas de imposto (supabase/commission-impostos.sql) podem ainda nao existir:
-    // sem elas, cai no select antigo e a opcao fica desligada.
+    // sem elas (42703), cai no select antigo e a opcao fica desligada. Qualquer
+    // outro erro NAO pode cair aqui: desligaria o imposto em silencio.
     const r = await supabaseAdmin.from("commission_rules").select(`${BASE}, after_tax, tax_pct`);
-    if (!r.error) return r;
+    if (r.error?.code !== "42703") return r;
     return supabaseAdmin.from("commission_rules").select(BASE);
   };
-  const [{ data: rulesRows }, { data: tierRows }] = await Promise.all([
+  const [{ data: rulesRows, error: rulesErr }, { data: tierRows, error: tierErr }] = await Promise.all([
     lerRegras(),
     supabaseAdmin
       .from("commission_tiers")
       .select("bu, meta_pct, commission_pct")
       .order("meta_pct", { ascending: true }),
   ]);
+  const falha = rulesErr || tierErr;
+  if (falha) throw new Error(`Falha ao ler as regras de comissao: ${falha.message}`);
 
   const bus: BU[] = ["cppem", "unicive", "colegio_cppem"];
   const map = {} as Record<BU, CommissionRules>;

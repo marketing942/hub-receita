@@ -43,7 +43,22 @@ export default async function MinhaComissao({
   year: number;
   month: number;
 }) {
-  const [allStats, rulesMap] = await Promise.all([statsDoMes(year, month), loadCommissionRules()]);
+  // Sem as regras nao ha comissao para mostrar (nunca um valor "chutado"); o resto
+  // do Meu Painel continua de pe.
+  const [allStats, rulesMap] = await Promise.all([
+    statsDoMes(year, month),
+    loadCommissionRules().catch((e) => {
+      console.error(e);
+      return null;
+    }),
+  ]);
+  if (!rulesMap) {
+    return (
+      <section className="panel p-4 text-sm text-white/60">
+        Comissao indisponivel no momento. Atualize a pagina em alguns instantes.
+      </section>
+    );
+  }
   const rules = rulesMap[bu];
 
   const mine = allStats.find((r) => r.sellerId === seller.id && r.bu === bu);
@@ -66,7 +81,7 @@ export default async function MinhaComissao({
       <div className="flex items-baseline justify-between gap-2 px-1 -mb-1.5 -mt-px">
         <div className="eyebrow-label">Minha comissao</div>
         <div className="truncate text-[11px] text-white/40">
-          {rules.after_tax ? `Depois de impostos (${pctBR(rules.tax_pct)}%) · ` : ""}a partir de {rules.min_meta_pct}% da meta
+          a partir de {rules.min_meta_pct}% da meta
         </div>
       </div>
 
@@ -86,11 +101,7 @@ export default async function MinhaComissao({
             ) : null}
           </Cell>
           <Cell label="Comissao atual" value={calc.tier ? `${pctBR(calc.commissionPct)}%` : "—"} tone={calc.tier ? COLOR.ok : COLOR.mute}>
-            {calc.tier
-              ? rules.after_tax
-                ? `Sobre ${BRL.format(calc.baseComissao)} (faturamento menos ${pctBR(rules.tax_pct)}% de impostos)`
-                : "Sobre o seu faturamento"
-              : `Minimo ${rules.min_meta_pct}% da meta`}
+            {calc.tier ? "Sobre o seu faturamento" : `Minimo ${rules.min_meta_pct}% da meta`}
           </Cell>
           <Cell
             label={calc.nextTier ? `Faltam p/ ${calc.nextTier.meta_pct}%` : "Faixa maxima"}

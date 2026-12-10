@@ -10,9 +10,23 @@ export const dynamic = "force-dynamic";
 export default async function ComissoesPage() {
   const { year, month } = periodNow();
   const [rulesMap, stats] = await Promise.all([
-    loadCommissionRules(),
+    loadCommissionRules().catch((e) => {
+      console.error(e);
+      return null;
+    }),
     statsForAll({ year, month }),
   ]);
+  // Sem ler as regras, nao abre o editor: salvar por cima gravaria os padroes.
+  if (!rulesMap) {
+    return (
+      <div className="space-y-4">
+        <ConfiguracoesSubnav />
+        <div className="card-lg text-sm text-white/60">
+          Nao consegui ler as regras de comissao agora. Atualize a pagina em alguns instantes.
+        </div>
+      </div>
+    );
+  }
 
   // Pre-calcula board de cada BU no server pra evitar recalculo desnecessario
   // e devolve tudo pro client pra ele renderizar + editar as regras.
@@ -22,6 +36,7 @@ export default async function ComissoesPage() {
       sellerName: string;
       realizado: number;
       meta: number;
+      base: number;
       pctMeta: number;
       tierPct: number | null;
       commissionPct: number;
@@ -31,6 +46,8 @@ export default async function ComissoesPage() {
       total: number;
     }[];
     bu: BU;
+    /** % de impostos descontada antes da comissao; null = opcao desligada. */
+    impostoPct: number | null;
     sumMeta: number;
     sumRealizado: number;
     pctColetivo: number;
@@ -59,6 +76,7 @@ export default async function ComissoesPage() {
           sellerName: r.sellerName,
           realizado: r.valorRealizado,
           meta: r.valorMeta,
+          base: c.baseComissao,
           pctMeta: c.pctMeta,
           tierPct: c.tier?.meta_pct ?? null,
           commissionPct: c.commissionPct,
@@ -72,6 +90,7 @@ export default async function ComissoesPage() {
     boards[bu] = {
       rows,
       bu,
+      impostoPct: rules.after_tax && rules.tax_pct > 0 ? rules.tax_pct : null,
       sumMeta: bonusInfo.sumMeta,
       sumRealizado: bonusInfo.sumRealizado,
       pctColetivo: bonusInfo.pctColetivo,
