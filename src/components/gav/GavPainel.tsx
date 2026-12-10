@@ -56,29 +56,45 @@ function nomeCurto(nome: string): string {
 
 /**
  * Ordem fixa das linhas de receita no GAV (da esquerda para a direita, 4 por linha).
- * Casa pelo nome curto da categoria do Conta Azul, sem acento, e pela BU.
- * "Eventos" e "Multas" valem para qualquer BU.
+ * Pedido de 10/12/2026: primeiro por BU (CPPEM, Colegio, Unicive) e, dentro de cada BU,
+ * por prioridade/peso. Casa pelo nome curto da categoria do Conta Azul, sem acento.
+ * Linha da BU que nao bate com nenhuma regra vai para o fim da propria BU; no Colegio,
+ * "Eventos" fecha a BU. Linhas sem BU (grupo) ficam depois de todas.
  */
-const ORDEM_LINHAS: { bu?: string; casa: (n: string) => boolean }[] = [
-  { bu: "cppem", casa: (n) => n.startsWith("MENTORIAS") },
-  { bu: "cppem", casa: (n) => n.startsWith("TURMAS PRESENCIAIS") },
-  { bu: "cppem", casa: (n) => n.startsWith("CURSOS ONLINE") },
-  { bu: "cppem", casa: (n) => n.startsWith("MATERIAIS DIGITAIS") },
-  { bu: "cppem", casa: (n) => n.startsWith("MATERIAIS FISICOS") },
-  { bu: "cppem", casa: (n) => n.startsWith("SUPLETIVO") },
-  { bu: "unicive", casa: (n) => n.startsWith("MATRICULA") },
-  { casa: (n) => n.includes("REPASSE") },
-  { bu: "colegio_cppem", casa: (n) => n.startsWith("MATRICULA") && !n.includes("REMATR") },
-  { bu: "colegio_cppem", casa: (n) => n.includes("REMATR") },
-  { bu: "colegio_cppem", casa: (n) => n.startsWith("MENSALIDADE") },
-  { bu: "colegio_cppem", casa: (n) => n.startsWith("FARDAMENTO") },
-  { casa: (n) => n.startsWith("EVENTOS") },
-  { casa: (n) => n.startsWith("MULTA") },
-];
+const ORDEM_BU = ["cppem", "colegio_cppem", "unicive"];
+const ORDEM_LINHAS: Record<string, ((n: string) => boolean)[]> = {
+  cppem: [
+    (n) => n.startsWith("MENTORIA"),
+    (n) => n.startsWith("CURSOS ONLINE"),
+    (n) => n.startsWith("TURMAS PRESENCIAIS"),
+    (n) => n.startsWith("MATERIAIS DIGITAIS"),
+    (n) => n.startsWith("MATERIAIS FISICOS"),
+  ],
+  colegio_cppem: [
+    (n) => n.startsWith("MATRICULA"),
+    (n) => n.startsWith("REMATRICULA"),
+    (n) => n.startsWith("MENSALIDADE"),
+    (n) => n.startsWith("FARDAMENTO"),
+    (n) => n.startsWith("LIVROS"),
+  ],
+  unicive: [(n) => n.startsWith("MATRICULA"), (n) => n.startsWith("REMATRICULA")],
+};
+const POR_ULTIMO: Record<string, (n: string) => boolean> = {
+  colegio_cppem: (n) => n.startsWith("EVENTOS"),
+};
 function posicaoDaLinha(rotulo: string, bu: string): number {
-  const n = nomeCurto(rotulo).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
-  const i = ORDEM_LINHAS.findIndex((o) => (!o.bu || o.bu === bu) && o.casa(n));
-  return i >= 0 ? i : ORDEM_LINHAS.length;
+  // O CA manda o codigo com ou sem traco ("1.0 CURSOS ONLINE CPPEM"): tira o codigo aqui
+  // tambem, so para casar a regra (o nome exibido continua o de `nomeCurto`).
+  const n = nomeCurto(rotulo)
+    .replace(/^\s*\d+(\.\d+)*\s*-?\s*/, "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase();
+  const b = ORDEM_BU.indexOf(bu);
+  const base = (b >= 0 ? b : ORDEM_BU.length) * 1000;
+  if (POR_ULTIMO[bu]?.(n)) return base + 999;
+  const i = (ORDEM_LINHAS[bu] ?? []).findIndex((casa) => casa(n));
+  return base + (i >= 0 ? i : 500);
 }
 
 /** Uma linha "nome · fatia ......... R$ real / R$ meta  %" com a barra de bala embaixo. */
@@ -188,7 +204,7 @@ export default function GavPainel({
 
   const bus = BUS_GESTAO.filter((b) => dados.porBu[b] > 0 || dados.metaPorBu[b] > 0);
   // Todas as linhas de receita num card so, na ORDEM FIXA pedida pelo time (26/11/2026;
-  // ver ORDEM_LINHAS). Linha que nao bate com nenhuma regra vai para o fim, BU por BU.
+  // 10/12/2026: por BU e prioridade; ver ORDEM_LINHAS). Sem regra = fim da propria BU.
   const linhas = bus
     .flatMap((b) => dados.categorias.filter((c) => c.bu === b))
     .map((c, k) => ({ c, k, r: posicaoDaLinha(c.rotulo, c.bu) }))
