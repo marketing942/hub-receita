@@ -503,22 +503,30 @@ export async function normalizarJanela(de: string, ate: string): Promise<Resulta
     if (error) throw new Error(`limpar ca_receita: ${error.message}`);
   }
 
-  // Receita por categoria do Conta Azul. Se a tabela ainda nao existe (SQL
-  // ca-03 por rodar), nao derruba o resto da normalizacao: so avisa.
-  {
-    const del = await supabaseAdmin.from("ca_linha_receita").delete().gte("sale_date", de).lte("sale_date", ate);
-    if (del.error) {
-      r.linhaReceitaAusente = true;
-      console.error("ca_linha_receita indisponivel:", del.error.message);
-    } else {
-      for (let i = 0; i < paraLinha.length; i += 500) {
-        const { error } = await supabaseAdmin.from("ca_linha_receita").insert(paraLinha.slice(i, i + 500));
-        if (error) throw new Error(`inserir ca_linha_receita: ${error.message}`);
-      }
-      r.paraLinha = paraLinha.length;
+  /**
+   * ⚠️ Apaga também PELA VENDA, não só pela data.
+   *
+   * Venda que muda de data no Conta Azul deixa a linha antiga fora da janela.
+   * Em 14/12/2026 a venda 1796318452 foi de 04/12 para 14/12: a linha de 04/12
+   * sobrou, a regravação bateu na chave (ca_venda_id, ca_item_id) e — como o
+   * delete da janela já tinha rodado — `sales` ficou vazio de 07/12 em diante a
+   * cada empurrão de 15 min.
+   */
+  const idsJanela = [...new Set(vendasRaw.map((v) => v.ca_id as string))];
+  const limparPorVenda = async (tabela: string, soContaAzul: boolean) => {
+    for (let i = 0; i < idsJanela.length; i += 300) {
+      let q = supabaseAdmin.from(tabela).delete().in("ca_venda_id", idsJanela.slice(i, i + 300));
+      if (soContaAzul) q = q.eq("origem", "conta_azul");
+      const { error } = await q;
+      if (error) throw new Error(`limpar ${tabela} por venda: ${error.message}`);
     }
-  }
+  };
+  await limparPorVenda("sales", true);
+  await limparPorVenda("direct_sales", true);
+  await limparPorVenda("ca_receita", false);
 
+  // `sales` (meta/comissao) grava ANTES da receita por categoria: se a Gestao a
+  // Vista falhar, o painel dos vendedores nao fica vazio junto.
   const inserir = async (tabela: string, linhas: Record<string, unknown>[]) => {
     for (let i = 0; i < linhas.length; i += 500) {
       const { error } = await supabaseAdmin.from(tabela).insert(linhas.slice(i, i + 500));
@@ -528,6 +536,23 @@ export async function normalizarJanela(de: string, ate: string): Promise<Resulta
   await inserir("sales", paraSales);
   await inserir("direct_sales", paraDireto);
   await inserir("ca_receita", paraGrupo);
+
+  // Receita por categoria do Conta Azul. Se a tabela ainda nao existe (SQL
+  // ca-03 por rodar), nao derruba o resto da normalizacao: so avisa.
+  {
+    const del = await supabaseAdmin.from("ca_linha_receita").delete().gte("sale_date", de).lte("sale_date", ate);
+    if (del.error) {
+      r.linhaReceitaAusente = true;
+      console.error("ca_linha_receita indisponivel:", del.error.message);
+    } else {
+      await limparPorVenda("ca_linha_receita", false);
+      for (let i = 0; i < paraLinha.length; i += 500) {
+        const { error } = await supabaseAdmin.from("ca_linha_receita").insert(paraLinha.slice(i, i + 500));
+        if (error) throw new Error(`inserir ca_linha_receita: ${error.message}`);
+      }
+      r.paraLinha = paraLinha.length;
+    }
+  }
 
   r.paraSales = paraSales.length;
   r.paraDireto = paraDireto.length;
