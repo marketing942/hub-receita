@@ -2,7 +2,7 @@
  * Painel GAV — o primeiro slide da Gestao a Vista (so admin). Versao 2 (25/11/2026).
  *
  * Lido de cima para baixo, como uma reuniao de gestao:
- *   1. ESQUERDA: "Receita CPPEM Educacao" (realizado, meta, falta, % e, embaixo, as
+ *   1. ESQUERDA: "Receita Grupo Mota" (realizado, meta, falta, % e, embaixo, as
  *      origens sem barras) em cima do acumulado x ritmo | DIREITA: Por BU (barras grossas).
  *   2. Linhas de receita: um card, grade de 4, BU = bolinha colorida ao lado do nome.
  *
@@ -224,13 +224,13 @@ export default function GavPainel({
         {/* ONDE ESTAMOS: realizado, meta, falta e % lado a lado, compacto (o realizado so um
             pouco maior que a meta). Fica em cima do grafico, na coluna da esquerda, e libera
             a direita para o "Por origem" subir. So o % tem cor. */}
-        {/* RECEITA CPPEM EDUCACAO (26/11/2026): uma TABELA. Linha 1 = receita total
+        {/* RECEITA GRUPO MOTA (26/11/2026): uma TABELA. Linha 1 = receita total
             (numeros grandes); embaixo, uma linha por origem com as MESMAS colunas —
             realizado, meta, gap/superavit e % da meta — em numeros menores. A fatia de
             cada origem na receita total fica na dica (i). Numeros seguem a largura do
             card (cqi): nunca quebram de linha. */}
         <section className="gav-hero panel flex flex-col px-5 py-4 xl:col-span-7">
-          <div className="eyebrow-label">Receita CPPEM Educação</div>
+          <div className="eyebrow-label">Receita Grupo Mota</div>
           <div className="mt-3 grid grid-cols-[max-content_max-content_max-content_max-content] items-end gap-x-4 max-sm:overflow-x-auto [&>.col]:border-l [&>.col]:border-[var(--hair)] [&>.col]:pl-4">
             {/* Receita total */}
             <div>

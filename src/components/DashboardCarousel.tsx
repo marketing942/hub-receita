@@ -83,7 +83,15 @@ export default function DashboardCarousel({
     <div className="space-y-3">
       {/* Barra de contexto: abas em pilula (douradas, compactas) + periodo e acoes */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
-        <div className="inline-flex max-w-full items-center gap-0.5 self-start overflow-x-auto no-scrollbar rounded-xl border border-border bg-panel p-1">
+        <div className="flex min-w-0 max-w-full items-center gap-3 self-start">
+        {/* Logo do Grupo Mota a esquerda das abas (no celular, so o simbolo). */}
+        <div role="img" aria-label="Grupo Mota" className="flex shrink-0 items-center gap-2">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/brand/grupo-mota-simbolo.png" alt="" className="h-10 w-10" />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/brand/grupo-mota-nome.png" alt="" className="h-[19px] w-auto max-sm:hidden" />
+        </div>
+        <div className="inline-flex min-w-0 items-center gap-0.5 overflow-x-auto no-scrollbar rounded-xl border border-border bg-panel p-1">
           {slides.map((s, i) => {
             const active = i === idx;
             return (
@@ -105,6 +113,7 @@ export default function DashboardCarousel({
               </button>
             );
           })}
+        </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">

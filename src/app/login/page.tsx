@@ -37,7 +37,7 @@ export default function LoginPage() {
           </div>
           <div>
             <div className="text-lg font-semibold">Hub de Receita</div>
-            <div className="text-xs text-white/50">Gestão</div>
+            <div className="text-xs text-white/50">Grupo Mota</div>
           </div>
         </div>
 
